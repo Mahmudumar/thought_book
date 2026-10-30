@@ -1,0 +1,27 @@
+{
+  "ai-app": {
+    "scopes": [
+      "notes.append",
+      "notes.create",
+      "notes.read",
+      "notes.search",
+      "notes.titles",
+      "notes.update",
+      "vault.request_unlock"
+    ],
+    "token_hash": "2d1c035181ee24634909f25d4ae204acba71809405dfb36d679babb730f40746"
+  },
+  "reader-app": {
+    "scopes": [
+      "notes.read",
+      "notes.titles"
+    ],
+    "token_hash": "2ee009e5c4968008195a16b0079ca1f70cf77eaa6f82059ffab52edf02d839b7"
+  },
+  "search-app": {
+    "scopes": [
+      "notes.titles"
+    ],
+    "token_hash": "d60775190f7e129187ade3a47adea656171078fcca8e81f4a6e41d9c748da247"
+  }
+}
