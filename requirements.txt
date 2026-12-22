@@ -6,3 +6,7 @@ packaging
 cryptography
 pycryptodome
 Pillow
+PyQt5
+cryptography
+pycryptodome
+requests
