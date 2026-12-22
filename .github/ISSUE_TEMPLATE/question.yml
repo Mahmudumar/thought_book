@@ -1,0 +1,18 @@
+name: Question or discussion
+description: Ask a question or talk through an idea before starting work.
+title: "[Question]: "
+labels: ["question"]
+body:
+  - type: textarea
+    id: question
+    attributes:
+      label: What would you like to know?
+      description: Share enough context for someone to help.
+    validations:
+      required: true
+  - type: textarea
+    id: context
+    attributes:
+      label: What have you tried or considered?
+    validations:
+      required: false

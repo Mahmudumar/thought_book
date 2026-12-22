@@ -1,33 +1,43 @@
-*.pass
-notes.json
-*.key
-*.db
+# Python
 __pycache__/
-env/
+*.py[cod]
+*.pyd
+.Python
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Virtual environments
+.venv/
 venv/
-dist/
+env/
+
+# Build and packaging output
 build/
+dist/
 *.spec
-test.py
-*.txt
-autocompleteAI/*
-autocompleteAI/
-*.log
-ac.py
-*.nsi
 *.exe
-*.info
-*.pem
+*.nsi
+
+# Local application data and secrets
+.env
+.env.*
+*.pass
 *.key
-.vscode
-*.md
-!README.md
+*.pem
 *.db
 *.bmtb
-.env
-*.key
+notes.json
 logs/
-__pycache__/
-venv/
+*.log
 
-!?*_logic.md
+# Local tools and editor settings
+.vscode/
+.idea/
+
+# Local or generated helper files
+ac.py
+test.py
+autocompleteAI/
+
+# Keep project documentation and dependency files trackable.

@@ -1,27 +1,30 @@
+# Backing up your notes
 
-## How to backup notes
-When you want to back up your notes, you can follow these simple steps:
+Thought Book stores its local app data in the current Windows user's AppData folder. The normal location is:
 
-1. Download and install Google Drive for desktop.
+```text
+%APPDATA%\BM\Thought Book
+```
 
-2. Go to the `roaming` folder in `appdata` of your computer.
+## Make a backup
 
-    - can't find the roaming folder? Just press Windows + R and type `appdata`. Then press enter.
-    ![alt text](./imgs/image.png)
+1. Close Thought Book so that its database is not being changed while you copy it.
+2. Press `Windows + R`.
+3. Enter `%APPDATA%\BM` and press Enter.
+4. Copy the `Thought Book` folder to a safe backup location, such as an external drive.
+5. Keep the backup somewhere private and protected.
 
-    - This will open the appdata folder which you can enter the `Roaming` folder from.
-    ![alt text](./imgs/image-1.png)
+The folder can contain your notes database and other app data. Protect the whole backup as private information. Do not upload it to a public issue, pull request, or shared repository.
 
-3. Find the `Thought Book` folder and right click that and click on show more options.
+## Restore a backup
 
-![alt text](./imgs/image-3.png)
+1. Close Thought Book.
+2. Make a copy of the current `Thought Book` folder in case you need to undo the restore.
+3. Copy the backed-up `Thought Book` folder into `%APPDATA%\BM`.
+4. Start Thought Book and check that your notes are available.
 
-4. Then click on the Backup or Sync this folder option.
+Restoring an old backup replaces the current local app data. Make sure you understand which copy you are restoring before replacing anything.
 
-![alt text](./imgs/image-5.png)
+## Important
 
-## Notes
-* **All notes' content are encrypted in the database using a simple caesar cipher**
-
-* The backup process requires internet connection and the `Thought Book` folder is less than 1MB depending on what's inside. If you want to backup only the `BMTbnotes.db` you can backup only that instead of the entire folder.
-
+This guide describes a manual local-folder backup. It does not promise that a cloud sync provider encrypts or protects the backup for you. Choose a backup location you trust and protect access to it.

@@ -1,75 +1,70 @@
+# Thought Book
 
-# Thought Book ✍️  
-_A fast, offline-first, and private space for your thoughts._  
+**A place to think in peace.**
 
----
+Thought Book is a Windows desktop note-taking app designed for quick, private note capture. It keeps your notes on your computer and is built to work without requiring an internet connection for everyday note-taking.
 
-## 🌍 Why Thought Book?  
-Most note apps are slow, online-dependent, insecure, and leave your notes scattered and disorganized — like Notepad with its endless .txt files. I wanted a faster, private way to capture ideas instantly. Thought Book was built for exactly that:  
+[Download the latest release](https://github.com/Tech-Naija-Rise/thought_book/releases/latest) · [Read the documentation](docs/README.md) · [Report a problem](https://github.com/Tech-Naija-Rise/thought_book/issues)
 
-- 📝 Capture a thought the moment it comes.  
-- 🚫 No internet required.  
-- 🔒 Local and secure by default.
+## What it does
 
----
+- Capture and manage notes in a desktop app.
+- Store the notes database locally on your Windows account.
+- Protect note content with the app's encryption and password features.
+- Use the app offline for normal note-taking.
+- Choose whether to use optional online services such as update and licence checks.
 
-## 💡 Key Features  
-- **Instant launch** with a global shortcut.  
-- **Offline-only** by design — works currently on PC.  
-- **Local encryption** to keep your notes private.  
-- **Optional backup** (encrypted) to Google Drive.  
+## Screenshots
 
-👉 [Download the latest release](https://github.com/Tech-Naija-Rise/thought_book/releases/latest)  
+![Thought Book application screenshot](https://github.com/user-attachments/assets/c8acf7ca-b729-4a41-9a7c-1dcf6e091797)
 
----
+## Get the app
 
-## 🖼️ Demo  
-<img width="960" height="506" alt="image" src="https://github.com/user-attachments/assets/c8acf7ca-b729-4a41-9a7c-1dcf6e091797" />
+The easiest way to use Thought Book is to download the latest installer from [GitHub Releases](https://github.com/Tech-Naija-Rise/thought_book/releases/latest). Run the installer and follow its instructions.
 
+## Run from source
 
----
+**Current support target: Windows.** The app uses Windows-specific features for paths, shortcuts, and system integration.
 
-## 🚀 Getting Started  
-**Option 1: Use the installer**  
-- [Download here](https://github.com/Tech-Naija-Rise/thought_book/releases/latest)  
-- Run the installer, set your shortcut, and start writing.  
+You will need Python 3.12 and Git.
 
-**Option 2: Run from source**  
-1. Clone the repo  
-   ```bash
-   git clone https://github.com/Tech-Naija-Rise/thought_book.git
-   cd thought_book
-    ```
+```cmd
+git clone https://github.com/Tech-Naija-Rise/thought_book.git
+cd thought_book
+py -3.12 -m venv .venv
+.venv\Scripts\activate
+python -m pip install --upgrade pip
+pip install -r requirements.txt
+python main.py
+```
 
-2. Run the deploy script
+To build a Windows installer, install and configure the tools required by the deployment script, including NSIS, then follow [the development guide](docs/development.md). **Do not run `deploy.py` just to start the app:** it is a release/build workflow.
 
-   ```bash
-   python deploy.py
-   ```
-3. Press your shortcut → start capturing thoughts.
+## Your first contribution
 
----
+You do not need to know the whole codebase to help.
 
-## 🔒 Privacy First
+1. Read [CONTRIBUTING.md](CONTRIBUTING.md).
+2. Look for an issue labelled **good first issue** or **help wanted**.
+3. Ask a question or share an idea in the issue before starting larger work.
+4. Fork the repository, make a branch, and open a pull request.
 
-* All notes are stored locally and encrypted.
-* You control backups. See the [how-to guide](./docs/how_to.md) for secure backup instructions.
+Documentation fixes, clear bug reports, testing, and thoughtful design ideas are all useful contributions.
 
----
+## Project guide
 
-## 📚 Documentation
+- [Documentation home](docs/README.md)
+- [Getting started](docs/getting_started.md)
+- [Architecture and folder guide](docs/architecture.md)
+- [Development setup](docs/development.md)
+- [Testing](docs/testing.md)
+- [Backup guide](docs/how_to.md)
+- [Contribution guide](CONTRIBUTING.md)
+- [Security policy](SECURITY.md)
+- [Code of Conduct](CODE_OF_CONDUCT.md)
 
-Full project documentation is available [here](./docs/README.md).
+## Project status and licence
 
----
+Thought Book is maintained by Tech-Naija-Rise. Contributions are welcome, but the project is **not distributed under a standard open-source licence**. The repository's existing custom licence remains in force. Read [LICENSE](LICENSE) before using, modifying, or sharing the software.
 
-## ⚡ Contribution
-
-We welcome feedback and contributions. Open an issue, submit a PR, or share suggestions to help us improve.
-
----
-
-## 📥 Download
-
-If you don’t have Python installed, no problem — just grab the ready-to-use build:
-👉 [Thought Book app](https://github.com/Tech-Naija-Rise/thought_book/releases/latest)
+If you are unsure whether a proposed use is permitted, ask the maintainers before proceeding.

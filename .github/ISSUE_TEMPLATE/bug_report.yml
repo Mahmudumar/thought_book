@@ -1,0 +1,48 @@
+name: Bug report
+description: Report something that is not working as expected.
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for helping improve Thought Book. Please do not include private notes, passwords, recovery codes, licence data, or database files.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What happened?
+      description: Describe the problem in simple steps.
+      placeholder: Tell us what you expected and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open Thought Book.
+        2. ...
+        3. ...
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Thought Book version
+      placeholder: e.g. 2.0.1
+    validations:
+      required: true
+  - type: input
+    id: windows
+    attributes:
+      label: Windows version
+      placeholder: e.g. Windows 11
+    validations:
+      required: false
+  - type: textarea
+    id: extra
+    attributes:
+      label: Screenshots or extra details
+      description: Remove personal information before sharing screenshots.
+    validations:
+      required: false
