@@ -1,12 +1,13 @@
 import requests
 import re
-import hashlib
 import os
-from .constants import (RECOVERY_FILE, logging,)
-import winreg
+from .constants import logging
+import sys
 
 def set_user_env_var(name, value):
-    """Set one per-user Windows environment variable through the registry."""
+    if sys.platform != "win32":
+        return
+    import winreg
     reg_path = r"Environment"
     reg_key = winreg.OpenKey(
         winreg.HKEY_CURRENT_USER,
@@ -18,28 +19,11 @@ def set_user_env_var(name, value):
     winreg.CloseKey(reg_key)
     logging.info(f"[+] User variable '{name}' set to '{value}'")
 
-def set_recovery_key(code: str):
-    """Persist a SHA-256 hash of the user-provided recovery code."""
-    hashed = hashlib.sha256(code.encode('utf-8')).hexdigest()
-    with open(RECOVERY_FILE, 'w') as f:
-        f.write(hashed)
-
-def verify_recovery_key(code: str) -> bool:
-    """Compare a recovery-code hash with the stored local value."""
-    if not os.path.exists(RECOVERY_FILE):
-        return False
-    entered_hash = hashlib.sha256(code.encode('utf-8')).hexdigest()
-    with open(RECOVERY_FILE, 'r') as f:
-        stored_hash = f.readline().strip()
-    return entered_hash == stored_hash
-
 def count_words_in_string(text):
-    """Count word-like sequences in a string."""
     words = re.findall(r'\b\w+\b', text)
     return len(words)
 
 def has_internet():
-    """Check connectivity using the application's short Google request."""
     try:
         requests.get("https://www.google.com", timeout=3)
         return True
@@ -47,7 +31,6 @@ def has_internet():
         return False
 
 def connected_to_server(url):
-    """Perform a bounded GET and report whether the endpoint returned 2xx."""
     try:
         logging.info(f"Attempting to connect to server at '{url}'")
         response = requests.get(url, timeout=60)

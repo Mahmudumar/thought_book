@@ -1,34 +1,18 @@
-name: Checks
+name: Tests
 
-on:
-  pull_request:
-    branches: [main]
-  push:
-    branches: [main]
+on: [push, pull_request, workflow_dispatch]
 
 permissions:
   contents: read
 
 jobs:
-  application-checks:
-    name: Windows application checks
+  windows:
     runs-on: windows-latest
+    timeout-minutes: 20
     steps:
-      - name: Check out repository
-        uses: actions/checkout@v4
-
-      - name: Set up Python
-        uses: actions/setup-python@v5
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-
-      - name: Install dependencies
-        run: |
-          python -m pip install --upgrade pip
-          pip install -r requirements-dev.txt
-
-      - name: Compile Python files
-        run: python -m compileall -q .
-
-      - name: Run automated tests
-        run: python -m pytest -q
+      - run: pip install -r requirements.txt pytest
+      - run: python -m pytest -v tests

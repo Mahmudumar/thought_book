@@ -109,8 +109,8 @@ Section "Uninstall"
     DeleteRegValue HKCU "Environment" "{APP_SHORT_NAME}"
     System::Call 'user32::SendMessageTimeout(i ${HWND_BROADCAST}, i ${WM_SETTINGCHANGE}, i 0, t "Environment", i 0, i 1000, *i .r0)'
 
-    ; Remove install directory
-    RMDir /r "$INSTDIR"
+    ; Remove the folder only if nothing else is in it
+    RMDir "$INSTDIR"
 SectionEnd
 
 

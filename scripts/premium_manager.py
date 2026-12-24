@@ -1,20 +1,15 @@
-from PyQt5.QtCore import QSettings
+from PySide6.QtCore import QSettings
+
+from scripts.store import STORE
 
 
 class PremiumTracker(QSettings):
-    """Persist premium counters and license metadata in QSettings."""
-
     PREMIUM_REMINDERS_GIVEN = "PremiumTracker/premium_reminders_given"
     PREMIUM_LICENSE_KEY = "PremiumTracker/license_key"
     PREMIUM_NOTE_COUNT = "PremiumTracker/note_count"
 
-    def __init__(self, db, parent=None, is_dev=True):
-        self.is_dev = is_dev
-        if self.is_dev:
-            super().__init__("BM", "BMTB_test", parent=None)
-        else:
-            super().__init__("BM", "BMTB", parent=None)
-            
+    def __init__(self, db, parent=None):
+        super().__init__(*STORE)
         self.db = db
         self.master = parent
 
