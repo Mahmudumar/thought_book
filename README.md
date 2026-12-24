@@ -16,7 +16,7 @@ Thought Book is a Windows desktop note-taking app designed for quick, private no
 
 ## Screenshots
 
-![Thought Book application screenshot](https://github.com/user-attachments/assets/c8acf7ca-b729-4a41-9a7c-1dcf6e091797)
+![Thought Book application screenshot](https://raw.githubusercontent.com/Tech-Naija-Rise/BMTB_webpage/main/imgs/Screenshot%202026-09-04%20081020.png)
 
 ## Get the app
 
