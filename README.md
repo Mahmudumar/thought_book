@@ -35,8 +35,10 @@ py -3.12 -m venv .venv
 .venv\Scripts\activate
 python -m pip install --upgrade pip
 pip install -r requirements.txt
-python main.py
+python dev.py
 ```
+
+Main is the file that is deployed so to test the app, the entry point is `dev.py`
 
 To build a Windows installer, install and configure the tools required by the deployment script, including NSIS, then follow [the development guide](docs/development.md). **Do not run `deploy.py` just to start the app:** it is a release/build workflow.
 
