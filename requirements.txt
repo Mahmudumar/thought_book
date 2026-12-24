@@ -1,10 +1,10 @@
-PyQt5
-pywin32
-pyinstaller>=6.1,<7
-requests
-packaging
+pywin32; sys_platform == "win32"
+pyinstaller
+PySide6
+pybind11
 cryptography
+requests
 pycryptodome
-Pillow
+
 Flask
 python-dotenv

@@ -1,204 +1,18 @@
-import hashlib
-import os
-import string
+from PySide6.QtGui import QIcon
+from PySide6.QtWidgets import (QLabel, QPushButton, QVBoxLayout, QMessageBox, QDialog, QLineEdit, QCheckBox)
+
+from scripts import access, vault
 from scripts.constants import PASS_FILE, APP_PHOTO
+from scripts.crypto import Cryptography
 from scripts.database_manager import DatabaseManager
-from scripts.password_hint import load_password_hint, save_password_hint
-
-from PyQt5.QtGui import QIcon
-
-from PyQt5.QtWidgets import (QLabel, QPushButton,
-                             QVBoxLayout,
-                             QMessageBox,
-                             QDialog,
-                             QLineEdit,
-                             QFormLayout)
-from cryptography.fernet import Fernet, InvalidToken
-from Crypto.PublicKey import RSA
-from Crypto.Random import get_random_bytes
-from Crypto.Cipher import AES, PKCS1_OAEP
-
-import base64
-
-from cryptography.hazmat.primitives import hashes
-from cryptography.hazmat.primitives.kdf.pbkdf2 import PBKDF2HMAC
-
-
-class Cryptography:
-    """Key derivation, DEK wrapping, and Fernet note encryption primitives."""
-
-    def __init__(self) -> None:
-        self.dek = None
-        self.kek = None
-
-    def lock(self):
-        """Forget the in-memory DEK and KEK references."""
-        self.dek = None
-        self.kek = None
-
-    def unlock(self, password, salt, encrypted_dek):
-        """Derive the KEK and unwrap the vault DEK for an authenticated user."""
-        self.kek = self.derive_KEK(password, salt)
-        self.dek = self.decrypt_DEK(
-            self.kek,
-            encrypted_dek
-        )
-
-    def derive_KEK(self, master_password: str, salt: bytes) -> bytes:
-        """
-        Derive a Fernet-compatible encryption key from a master password.
-
-        Args:
-            master_password: The user's master password.
-            salt: The vault's random salt.
-
-        Returns:
-            A 32-byte Base64-encoded key suitable for Fernet.
-
-        The returned KEK wraps the DEK; it is not used as the note-content key.
-        """
-
-        kdf = PBKDF2HMAC(
-            algorithm=hashes.SHA256(),
-            length=32,
-            salt=salt,
-            iterations=600_000,
-        )
-
-        derived_key = kdf.derive(master_password.encode("utf-8"))
-
-        return base64.urlsafe_b64encode(derived_key)
-
-    def generate_new_DEK(self):
-        """Generate the random Fernet key for a new vault."""
-        return Fernet.generate_key()
-
-    def generate_salt(self):
-        """Generate the random salt stored with the wrapped DEK."""
-        return os.urandom(16)
-
-    def encrypt_DEK(self, key, dek):
-        """Wrap the DEK with a Fernet-compatible KEK."""
-        return Fernet(key).encrypt(dek)
-
-    def decrypt_DEK(self, key, dek):
-        """Unwrap the stored DEK with a Fernet-compatible KEK."""
-        return Fernet(key).decrypt(dek)
-
-    def encrypt_note(self, key, text: str):
-        """Encrypt plaintext note content and return its Fernet token bytes."""
-        if not isinstance(text, str):
-            raise TypeError("Note content must be text")
-        return Fernet(key).encrypt(text.encode("utf-8"))
-
-    def decrypt_note(self, key, text: bytes | str):
-        """Decrypt Fernet tokens stored by SQLite as TEXT or BLOB."""
-        if isinstance(text, str):
-            token = text.encode("ascii")
-        elif isinstance(text, (bytes, bytearray, memoryview)):
-            token = bytes(text)
-        else:
-            raise TypeError("Encrypted note content must be text or bytes")
-        return Fernet(key).decrypt(token).decode("utf-8")
-
-    def pass_hash(self, text: str) -> str:
-        """
-        Return the legacy SHA-256 comparison hash used in the config table.
-
-        This is not the password-derived encryption key. DEK protection uses
-        PBKDF2 in ``derive_KEK``; this value is retained for quick comparison.
-        """
-        return hashlib.sha256(text.encode("utf-8")).hexdigest()
-
-
-class SimpleCipher:
-    """
-    Legacy Caesar-style transformation retained for old experiments only.
-
-    It is not cryptographic protection and is not used by the current vault.
-    """
-
-    def __init__(self, key=3) -> None:
-        self.alphabet = string.ascii_lowercase
-        self.key = key
-
-    def encrypt(self, text: str):
-        encoded = ""
-        for ch in text:
-            c = ord(ch) + self.key % 26
-            encoded += chr(c)
-        return encoded
-
-    def decrypt(self, text):
-        decoded = ""
-        for ch in text:
-            c = ord(ch) - self.key % 26
-            decoded += chr(c)
-        return decoded
-
-    def pass_hash(self, text: str) -> str:
-        """
-        Return the legacy SHA-256 comparison hash for compatibility callers.
-        """
-        return hashlib.sha256(text.encode("utf-8")).hexdigest()
-
-
-class SimpleSubstitution:
-    """Legacy printable-character substitution; not used for vault encryption."""
-
-    def __init__(self):
-        # Only a–i mapped
-        self.encode_map = {
-            "a": "01", "b": "02", "c": "03",
-            "d": "04", "e": "05", "f": "06",
-            "g": "07", "h": "08", "i": "09",
-
-            "A": "11", "B": "12", "C": "13",
-            "D": "14", "E": "15", "F": "16",
-            "G": "17", "H": "18", "I": "19",
-
-        }
-        self.encode_map = {
-            ch: f"{num}".zfill(2) for num, ch in enumerate(string.printable)}
-
-        self.decode_map = {v: k for k, v in self.encode_map.items()}
-
-    def encrypt(self, text: str) -> str:
-        """Apply the legacy printable-character substitution mapping."""
-        encoded = ""
-        for char in text:
-            encoded += self.encode_map.get(char, char)
-        return encoded
-
-    def decrypt(self, text: str) -> str:
-        decoded = ""
-        i = 0
-        while i < len(text):
-            pair = text[i:i+2]
-            if pair in self.decode_map:
-                decoded += self.decode_map[pair]
-                i += 2
-            else:
-                decoded += text[i]
-                i += 1
-        return decoded
-
-    def pass_hash(self, text: str) -> str:
-        """
-        Return the legacy SHA-256 comparison hash for compatibility callers.
-        """
-        return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
 class PasswordManager(QDialog):
-    """Qt dialog that validates the password and controls vault key access."""
-
     def __init__(self, db: DatabaseManager, settings_manager, new=False, change=False, parent=None, new_change=False) -> None:
 
         super().__init__(parent)
         self.setWindowIcon(QIcon(str(APP_PHOTO)))
         self.parent_app = parent
-        self.def_password = "user123"
         self.correct = False
         self.db = db
         self.turning_require_password_back_on = new_change
@@ -235,11 +49,11 @@ class PasswordManager(QDialog):
         return bool(len(self.db.get_all_notes()))
 
     def encrypt_note(self, key, note_content: str):
-        """Delegate note encryption to the vault cryptography primitive."""
+        # TODO
         return self.crypto.encrypt_note(key, note_content)
 
     def decrypt_note(self, key, encrypted_content):
-        """Delegate note decryption to the vault cryptography primitive."""
+        # TODO
         return self.crypto.decrypt_note(key, encrypted_content)
 
     def set_message(self, msg, color="#b50000"):
@@ -253,103 +67,99 @@ class PasswordManager(QDialog):
             self.status.setText(f"{existing}\n{msg}")
         else:
             self.status.setText(f"{msg}")
-        self.status.setStyleSheet(f"color:{color};")
         self.status.show()
 
+        print(self.main_layout.children())
 
     def init_ui(self):
-        self.setWindowTitle("Enter Password")
-        self.setMaximumSize(700, 500)
-        self.setMinimumSize(400, 300)
-        self.main_layout = QVBoxLayout()
-        form_layout = QFormLayout()
-        self.new_password_input = QLineEdit()
-        self.old_password_input = QLineEdit()
-        self.confirm_password_input = QLineEdit()
-        self.password_hint_input = QLineEdit()
-        self.password_hint_input.setPlaceholderText("Optional reminder, not your password")
-        self.password_hint_input.setToolTip(
-            "Optional. Write a clue that helps you remember without revealing the password."
-        )
-        self.status = QLabel()
-        self.save_button = QPushButton("Ok")
-
-        
-
-        self.status.setWordWrap(True)
+        first = self.set_new and not self.turning_require_password_back_on
         if self.set_new:
-            self.setWindowTitle("Set a New Password")
-            self.new_password_input.setEchoMode(QLineEdit.Password)
-            form_layout.addRow("New Password:", self.new_password_input)
-            self.confirm_password_input.setEchoMode(QLineEdit.Password)
-            form_layout.addRow(
-                "Confirm Password:",
-                self.confirm_password_input
-            )
-            form_layout.addRow(
-                "Password Hint:",
-                self.password_hint_input
-            )
-
-            if not self.turning_require_password_back_on:
-                self.save_button.clicked.connect(self.okay_new)
-            else:
-                self.save_button.clicked.connect(
-                    lambda: self.okay_resetting_after_require_off())
-
+            title, action, slot = "Set a password", "Set password", (
+                self.okay_new if first else self.okay_enable_protection)
         elif self.change_pass:
-            self.setWindowTitle("Change Password")
-            self.old_password_input.setEchoMode(QLineEdit.Password)
-            form_layout.addRow("Current Password:", self.old_password_input)
-            self.new_password_input.setEchoMode(QLineEdit.Password)
-            form_layout.addRow("New Password:", self.new_password_input)
-            self.confirm_password_input.setEchoMode(QLineEdit.Password)
-            form_layout.addRow(
-                "Confirm Password:",
-                self.confirm_password_input
-            )
-            form_layout.addRow(
-                "Password Hint:",
-                self.password_hint_input
-            )
-            self.save_button.clicked.connect(self.okay_new_change)
-
+            title, action, slot = "Change password", "Change password", self.okay_new_change
         else:
-            
-            self.password_input = QLineEdit()
-            self.password_input.setEchoMode(QLineEdit.Password)
-            form_layout.addRow("Password:", self.password_input)
-            self.confirm_password_input = None
-            self.new_password_input = None
-            self.save_button.clicked.connect(self.okay)
+            title, action, slot = "Unlock your notes", "Unlock", self.okay
+        self.setWindowTitle(title)
+        self.setMinimumWidth(400)
 
-            ps_hint = load_password_hint(self.db, self.settings_manager)
-            if ps_hint:
-                self.set_message(f"Password Hint: {ps_hint}", "#21ec21")
+        self.main_layout = QVBoxLayout(self)
+        self.main_layout.setContentsMargins(32, 28, 32, 24)
+        self.main_layout.setSpacing(8)
+        heading = QLabel(title)
+        heading.setObjectName("heading")
+        self.status = QLabel()  # hint and welcome text
+        self.status.setWordWrap(True)
+        self.status.hide()
+        self.main_layout.addWidget(heading)
+        self.main_layout.addWidget(self.status)
 
-        self.cancel_button = QPushButton("Quit")
+        secrets = []
+
+        def field(label, secret=True):
+            box = QLineEdit()
+            box.setAccessibleName(label)
+            if secret:
+                box.setEchoMode(QLineEdit.Password)
+                secrets.append(box)
+            self.main_layout.addWidget(QLabel(label))
+            self.main_layout.addWidget(box)
+            return box
+
+        self.old_password_input = self.new_password_input = None
+        self.confirm_password_input = self.password_hint_input = None
+        if self.change_pass:
+            self.old_password_input = field("Current password")
+        if self.set_new or self.change_pass:
+            self.new_password_input = field(
+                f"New password, at least {vault.MIN_PASSWORD} characters")
+            self.confirm_password_input = field("Type it again")
+            self.password_hint_input = field("Hint (optional, not secret)", secret=False)
+        else:
+            self.password_input = field("Password")
+
+        show = QCheckBox("Show password")
+        show.toggled.connect(lambda on: [
+            b.setEchoMode(QLineEdit.Normal if on else QLineEdit.Password)
+            for b in secrets])
+        self.main_layout.addWidget(show)
+
+        self.error = QLabel()
+        self.error.setObjectName("error")
+        self.error.setWordWrap(True)
+        self.main_layout.addWidget(self.error)
+
+        self.save_button = QPushButton(action)
+        self.save_button.setDefault(True)
+        self.save_button.clicked.connect(slot)
+        self.cancel_button = QPushButton("Cancel" if self.change_pass or (
+            self.set_new and not first) else "Quit")
+        self.cancel_button.setAutoDefault(False)
         self.cancel_button.clicked.connect(self.reject)
-
-        # self.status.hide()
-        
-
-        self.main_layout.addLayout(form_layout)
         self.main_layout.addWidget(self.save_button)
         self.main_layout.addWidget(self.cancel_button)
 
-        # main_layout.addStretch()
-        self.main_layout.insertWidget(0,self.status)
+        if not self.set_new and not self.change_pass:
+            forgot = QPushButton("Forgot password?")
+            forgot.setAutoDefault(False)
+            forgot.clicked.connect(self.forgot_password)
+            self.main_layout.addWidget(forgot)
+            hint = self.db.get_config("password_hint")
+            if hint.strip():
+                self.set_message(f"Hint: {hint}")
 
-        self.setLayout(self.main_layout)
+    def show_error(self, message):
+        self.error.setText(message)
+
+    def forgot_password(self):
+        from scripts import extras
+        extras.recover(self)
 
     def save_password_hint(self):
-        """Persist an explicitly entered hint without replacing it with an empty value."""
-        return save_password_hint(
-            self.db, self.settings_manager, self.password_hint_input.text()
-        )
+        self.settings_manager.password_hint = self.password_hint_input.text()
 
     def get_hashed(self):
-        """Read the stored password hash used for password verification."""
+        """Get the stored password hash from the db"""
         def search_db():
             # Attempt 3: get it from the db itself.
             db_stored_hash = str(self.db.get_config("password_hash"))
@@ -362,239 +172,104 @@ class PasswordManager(QDialog):
 
         return stored_hash or None
 
-    def save_changed(self, old: str, new: str):
-        """This function was created because of the case of when a user disables require password, we need a password to decrypt their notes at all times (because the .db itself must be always encrypted), so as soon as they turn off that 'require pass' setting, we will use that confirmation to generate a new password, then just automatically log in when user enters the app the next time."""
-        """Rewrap the existing DEK under a password-derived key."""
-        # The old password must unwrap the existing DEK before it can be
-        # protected with the new password-derived key.
-        try:
-            stored_DEK = self.db.get_config("encDEK").encode()
-            stored_salt = base64.urlsafe_b64decode(
-                self.db.get_config("salt").encode())
-            self.crypto.unlock(old, stored_salt, stored_DEK)
-        except Exception as e:
-            QMessageBox.critical(self, "Something's wrong",
-                                 f"While decrypting prev password: {e}")
-            print("wrong password or salt was changed")
-            print(e)
-            return
-        try:
-            # The DEK is now decrypted by our KEK gotten from our old config. Ready to be encrypted with the new kek
-            decrypted_DEK = self.crypto.dek
-
-            # THEN CREATE NEW KEK and REENCRYPT the DEK with it.
-            new_salt = self.crypto.generate_salt()
-            new_KEK = self.crypto.derive_KEK(new, new_salt)
-            new_enc_DEK = self.crypto.encrypt_DEK(new_KEK, decrypted_DEK)
-
-            hashed_pass = self.crypto.pass_hash(new)
-            new_salt_stored = base64.urlsafe_b64encode(new_salt)
-
-            self.db.set_configs({
-                "encDEK": new_enc_DEK.decode("ascii"),
-                "password_hash": hashed_pass,
-                "salt": new_salt_stored.decode("ascii"),
-            })
-
-            self.crypto.unlock(new, new_salt, new_enc_DEK)
-        except Exception as e:
-            QMessageBox.critical(self, "Something's wrong",
-                                 f"While saving the password{e}")
-            print("wrong password or salt was changed")
-            print(e)
-            return
+    def save_changed(self, old: str, new: str, hint: str = ""):
+        """Re-wrap the data key under a new password. Raises on failure,
+        leaving the old password in place."""
+        access.change(self.db, self.crypto, old, new, hint)
 
     def okay_new_change(self):
-        def save_changed(old: str, new: str):
-            # NOTE: unlock DEK first
-            try:
-                stored_DEK = self.db.get_config("encDEK").encode()
-                stored_salt = base64.urlsafe_b64decode(
-                    self.db.get_config("salt").encode())
-                self.crypto.unlock(old, stored_salt, stored_DEK)
-            except Exception as e:
-                print("wrong password or salt was changed")
-                print(e.__cause__)
-                return
-
-            # The DEK is now decrypted by our KEK gotten from our old config. Ready to be encrypted with the new kek
-            decrypted_DEK = self.crypto.dek
-
-            # THEN CREATE NEW KEK and REENCRYPT the DEK with it.
-            new_salt = self.crypto.generate_salt()
-            new_KEK = self.crypto.derive_KEK(new, new_salt)
-            new_enc_DEK = self.crypto.encrypt_DEK(new_KEK, decrypted_DEK)
-
-            hashed_pass = self.crypto.pass_hash(new)
-            new_salt_stored = base64.urlsafe_b64encode(new_salt)
-
-            self.db.set_configs({
-                "encDEK": new_enc_DEK.decode("ascii"),
-                "password_hash": hashed_pass,
-                "salt": new_salt_stored.decode("ascii"),
-            })
-
-            self.crypto.unlock(new, new_salt, new_enc_DEK)
-
-        
         if not self.validate_inputs():
             return
-        
-        old_pass = self.old_password_input.text()
-        new_pass = self.new_password_input.text()
-        pass_hint = self.password_hint_input.text()
-
-        confirm_pass = self.confirm_password_input.text()
-        stored_hash = self.db.get_config("password_hash")
-
-        if self.crypto.pass_hash(old_pass) != stored_hash:
-            # incorrect old pass word.
-            QMessageBox.critical(
-                self,
-                "Incorrect Password",
-                "The current password is incorrect."
-            )
+        old_pass = access.match(self.db, self.old_password_input.text())
+        if old_pass is None:
+            self.show_error("The current password is wrong.")
             return
         try:
-            save_changed(old_pass, new_pass)
-            if pass_hint.strip():
-                save_password_hint(self.db, self.settings_manager, pass_hint)
-            QMessageBox.information(
-                self,
-                "Success",
-                "Password saved successfully."
-            )
-            self.accept()
-            return
+            self.save_changed(old_pass, self.new_password_input.text(),
+                              self.password_hint_input.text())
         except Exception as e:
-            print(e)
-            QMessageBox.information(
-                self,
-                "Error",
-                "Sorry, something went terribly wrong."
-            )
-
-    def okay_new(self):
-        """Create the initial DEK, wrap it, and persist the password settings."""
-        def save_new(password):
-            DEK = self.crypto.generate_new_DEK()
-            salt = self.crypto.generate_salt()
-            KEK = self.crypto.derive_KEK(password, salt)
-            encDEK = self.crypto.encrypt_DEK(KEK, DEK)
-            hashed_pass = self.crypto.pass_hash(password)
-
-            salt_stored = base64.urlsafe_b64encode(salt).decode("ascii")
-            self.db.set_configs({
-                "encDEK": encDEK.decode("ascii"),
-                "password_hash": hashed_pass,
-                "salt": salt_stored,
-            })
-            self.crypto.unlock(password, salt, encDEK)
-
-        password = self.new_password_input.text()
-
-        if not self.validate_inputs():
+            print(type(e).__name__)
+            QMessageBox.critical(
+                self, "Error",
+                "The password was not changed. Your old password still works.")
             return
-
-        QMessageBox.information(self, "Password Set", "Password Set")
-
-        self.correct = True
-        save_new(password)
-        self.save_password_hint()
-        try:
-            assert self.old_password_input is not None
-            self.old_password_input.clear()
-            assert self.new_password_input is not None
-            self.new_password_input.clear()
-            assert self.confirm_password_input is not None
-            self.confirm_password_input.clear()
-            assert self.password_input is not None
-            self.password_input.clear()
-        except Exception:
-            pass
-
+        QMessageBox.information(self, "Success", "Password saved successfully.")
         self.accept()
 
-    def okay_resetting_after_require_off(self):
-        """This is for when turning back the require pass option back on...it will change from the default password to the new password"""
-        if self.validate_inputs():
-            old, new = self.def_password, self.confirm_password_input.text()
-            self.save_changed(old, new)
-            self.save_password_hint()
+    def okay_new(self):
+        """First password of a vault. Never replaces an existing data key."""
+        if not self.validate_inputs():
+            return
+        try:
+            access.create(self.db, self.crypto, self.new_password_input.text(),
+                          self.password_hint_input.text())
+        except access.VaultExists:
+            QMessageBox.critical(
+                self, "Vault already exists",
+                "A new key was not created, so your existing notes stay readable.")
+            return
+        self.correct = True
+        self.new_password_input.clear()
+        self.confirm_password_input.clear()
+        QMessageBox.information(self, "Password Set", "Password Set")
+        self.accept()
 
-            # The hint is optional; a blank field leaves any saved hint unchanged.
-            self.correct = True
-            self.accept()
-        else:
-            self.correct = False
+    def okay_enable_protection(self):
+        """Put a password on a vault that was protected by this device."""
+        self.correct = False
+        if not self.validate_inputs():
+            return
+        try:
+            access.enable(self.db, self.crypto, self.new_password_input.text(),
+                          self.password_hint_input.text())
+        except Exception as e:
+            print(type(e).__name__)
+            QMessageBox.critical(self, "Error", "Protection was not changed.")
+            return
+        self.correct = True
+        self.accept()
 
     def validate_inputs(self):
-        """To be called in every OK call. we must make the user not press okay if """
-        if self.set_new:
-            if not (self.confirm_password_input.text() == self.new_password_input.text()):
-                QMessageBox.critical(
-                    self,
-                    "Password Mismatch",
-                    "Confirm and new Password must match exactly")
-                return
-        elif self.change_pass:
-            new_pass = self.new_password_input.text()
-            confirm_pass = self.confirm_password_input.text()
-            if new_pass != confirm_pass:
-                QMessageBox.warning(
-                    self,
-                    "Password Mismatch",
-                    "The passwords do not match."
-                )
-                return
-        
+        """Rules for choosing a password (not applied when unlocking)."""
+        new = self.new_password_input.text()
+        if new != self.confirm_password_input.text():
+            self.show_error("The two new passwords do not match.")
+            return False
+        if len(new) < vault.MIN_PASSWORD or not new.strip():
+            self.show_error(f"Use at least {vault.MIN_PASSWORD} characters.")
+            return False
         return True
 
-
     def unlock_DEK(self, password):
-        """Load salt/configuration and unwrap the vault DEK for this session."""
-        encDEK = self.db.get_config("encDEK").encode()
-        salt = base64.urlsafe_b64decode(self.db.get_config("salt").encode())
-        self.crypto.unlock(password, salt, encDEK)
-        # return self.crypto.dek
+        access.open_key(self.db, self.crypto, password)
 
     def lock_DEK(self):
-        """Clear the cryptographic key material held by this dialog instance."""
         self.crypto.lock()
 
+    def matches(self, password):
+        return access.match(self.db, password) is not None
+
     def okay(self):
-        """Validate the entered password and unlock the vault on success."""
-        # Passwords are exact input; whitespace may be part of the password.
-        password = self.password_input.text()
-        # developed for when user wants to turn off require pass.
-        self.password = password
-        # How can we know if the DEK is valid
-
+        typed = self.password_input.text()
+        self.password_input.clear()
+        wait = access.wait_seconds(self.db)
+        if wait:
+            self.show_error(f"Too many wrong passwords. Try again in {wait} s.")
+            return
         try:
-            assert self.password_input is not None
-            self.password_input.clear()
+            password = access.unlock(self.db, self.crypto, typed)
+            if password is None:
+                access.note_failure(self.db)
+                wait = access.wait_seconds(self.db)
+                self.show_error("Wrong password. Try again"
+                                + (f" in {wait} s." if wait else "."))
+                return
         except Exception:
-            pass
-
-        try:
-            if self.db.get_config("password_hash") == self.crypto.pass_hash(password):
-                self.correct = True
-                self.unlock_DEK(password)
-                self.accept()
-            else:
-                QMessageBox.information(
-                    self, "Incorrect Password", "Please enter the Correct Password")
-        except Exception as e:
-            QMessageBox.information(
-                self, "Tampered Database", "Your Notes database might have been tampered with.")
-
-    def validate_silent_password(self, password):
-        """Validate a non-interactive login and unwrap the DEK when correct."""
-        if self.db.get_config("password_hash") == self.crypto.pass_hash(password):
-            self.correct = True
-            self.unlock_DEK(password)
-            return True
-        else:
-            self.correct = False
-            return False
-            # tampered with default password or something else.
+            self.crypto.lock()
+            self.show_error("The password is right, but the stored key cannot "
+                            "be read. Restore a backup.")
+            return
+        access.clear_failures(self.db)
+        self.password = password
+        self.correct = True  # only once the key is really open
+        self.accept()

@@ -1,8 +1,9 @@
 import json
 import re
 import webbrowser
-from PyQt5.QtWidgets import QDialog, QInputDialog, QLabel, QLineEdit, QMessageBox, QPushButton, QVBoxLayout
-from PyQt5.QtGui import QIcon
+from PySide6.QtWidgets import (QDialog, QInputDialog, QLabel, QLineEdit, QMessageBox, QPushButton, QVBoxLayout)
+from PySide6.QtCore import Qt
+from PySide6.QtGui import QIcon
 
 
 import os
@@ -26,9 +27,7 @@ USER_APP_ID = get_device_id(ID_FILE)
 
 
 class LicenseManager:
-    """Validate signed premium licenses and manage optional purchase flows."""
-
-    def __init__(self, master=None,is_dev=True) -> None:
+    def __init__(self, master=None) -> None:
         """Managing all license related things. 
         This classed is called in the Notes app.
         """
@@ -38,7 +37,7 @@ class LicenseManager:
         self.public_key = PUBLIC_KEY
 
         self.license_message = LICENSE_MESSAGE
-        self.settings_manager = Settings(is_dev=is_dev)
+        self.settings_manager = Settings()
 
         self.is_premium = False
         self.license_data = None
@@ -48,32 +47,28 @@ class LicenseManager:
         # This would wake it up.
 
     def load_and_validate_license(self):
-        """Load the local license and verify its signature and device binding."""
+        """Never raises: a bad licence means the free tier, not a blocked app."""
+        self.is_premium = False
         if not self.license_file.exists():
-            logging.error("License file corrupted or missing!")
-            self.is_premium = False
+            logging.info("No license file.")
             return False
-
-        data = read_json_file(self.license_file)
-        self.license_data, self.license_key = self.parse_license(data)
-
-        if self.verify_signature(self.license_data, self.license_key):
-            logging.info("License file found and valid!")
-            self.is_premium = True
-            return True
-        else:
-            logging.error("License file corrupted or missing!")
-            os.remove(self.license_file)  # 🚨 remove tampered/invalid license
-            logging.error("Trying reg")
-            self.license_key = self.settings_manager.user_license_key or ""
-            self.license_data = self.settings_manager.user_license_data or ""
+        try:
+            data = read_json_file(self.license_file)
+            self.license_data, self.license_key = self.parse_license(data)
             if self.verify_signature(self.license_data, self.license_key):
-                self.is_premium = True
                 return True
-            return False
+        except Exception as e:
+            logging.error(f"License file unreadable: {e}")
+        try:  # keep the rejected file, it may be needed for support
+            os.replace(self.license_file, f"{self.license_file}.rejected")
+        except OSError as e:
+            logging.error(f"Could not set the license file aside: {e}")
+        self.license_key = self.settings_manager.user_license_key or ""
+        self.license_data = self.settings_manager.user_license_data or ""
+        return self.verify_signature(self.license_data, self.license_key)
 
     def activate_license(self, license_data, license_key):
-        """Validate and persist a license supplied by the user."""
+        """Called ONLY when user enters key """
         if self.verify_signature(license_data, license_key):
             self.license_data = license_data
             self.license_key = license_key
@@ -92,16 +87,14 @@ class LicenseManager:
             logging.info("Premium mode on.")
             return True
         else:
-            self.is_premium = False
-            QMessageBox.critical(None, "License Error",
-                                 "Invalid license. Please try again.")
-            return False
+            return False  # a rejected entry leaves an active license alone
 
     def is_premium_user(self):
         return self.is_premium
 
     def verify_signature(self, license_data, license_key):
-        """Silently verify a signed license and its installation device ID."""
+        """This is a silent function 
+        as opposed to  `activate_license(...)`"""
         try:
             public_key = serialization.load_pem_public_key(
                 self.public_key.encode())
@@ -138,7 +131,7 @@ class LicenseManager:
         }
 
     def parse_license(self, data):
-        """Extract the signed license payload and signature from stored data."""
+        """TODO: decrypt data"""
         license_dict = data if isinstance(data, dict) else json.loads(data)
         return license_dict["license_data"], license_dict["license_key"]
 
@@ -146,90 +139,78 @@ class LicenseManager:
 
     def _show_license_window(self):
         """Display modal license entry window"""
-        self.license_window = QDialog(self.master)
-        self.license_window.setWindowIcon(QIcon(str(APP_PHOTO)))
-        self.license_window.setFixedSize(600, 500)
-        self.license_window.setWindowTitle(f"Activate {APP_NAME}")
+        self.license_window = window = QDialog(self.master)
+        window.setWindowIcon(QIcon(str(APP_PHOTO)))
+        window.setWindowTitle(f"Activate {APP_NAME}")
+        window.setMinimumWidth(480)
 
-        self.mainlayout = QVBoxLayout()
+        self.mainlayout = layout = QVBoxLayout(window)
+        layout.setContentsMargins(32, 28, 32, 24)
+        layout.setSpacing(8)
 
-        instructions = QLabel(self.license_message, self.license_window,)
+        def label(text, name=""):
+            widget = QLabel(text)
+            widget.setObjectName(name)
+            widget.setTextFormat(Qt.PlainText)  # the message can come from the server
+            widget.setWordWrap(True)
+            layout.addWidget(widget)
+            return widget
 
-        # TODO: Add pricing buttons to choose from if possible
+        def field(text):
+            label(text)
+            box = QLineEdit()
+            box.setAccessibleName(text)
+            layout.addWidget(box)
+            return box
 
-        payment_link = (lambda: self.initiate_payment())
+        def button(text, slot):
+            widget = QPushButton(text)
+            widget.setAutoDefault(False)
+            widget.clicked.connect(slot)
+            layout.addWidget(widget)
+            return widget
 
-        purchase_link = QPushButton("Purchase License")
-        purchase_link.setStyleSheet("background:none;color:#77e;")
-        purchase_link.clicked.connect(payment_link)
+        if self.is_premium:
+            label("License active", "heading")
+            label("The full version is unlocked on this computer.")
+            button("Close", window.accept).setDefault(True)
+        else:
+            label(f"Activate {APP_NAME}", "heading")
+            label(self.license_message.strip())
+            self.purchase_button = button("Purchase a license", self.initiate_payment)
+            data_entry = field("License data")
+            key_entry = field("License key")
+            self.status = label("", "error")
+            activate = button("Activate", lambda: self.__submit_license(
+                key_entry.text(), data_entry.text()))
+            activate.setDefault(True)
+            button("Not now", window.reject)
 
-        license_key_label = QLabel(
-            "License Key:", self.license_window)
-        license_key_entry = QLineEdit(self.license_window)
-
-        license_data_label = QLabel(
-            "License Data:", self.license_window)
-        license_data_entry = QLineEdit(self.license_window)
-
-        submit_btn = QPushButton("Activate", self.license_window)
-        submit_btn.clicked.connect(
-            lambda: self.__submit_license(license_key_entry.text(), license_data_entry.text()))
-
-        
-        self.status = QLabel(self.license_window)
-
-        self.mainlayout.addWidget(instructions)
-        self.mainlayout.addWidget(purchase_link)
-        self.mainlayout.addWidget(license_key_label)
-        self.mainlayout.addWidget(license_key_entry)
-        self.mainlayout.addWidget(license_data_label)
-        self.mainlayout.addWidget(license_data_entry)
-        self.mainlayout.addWidget(submit_btn)
-        self.mainlayout.addWidget(self.status)
-
-        self.license_window.setLayout(self.mainlayout)
-        self.license_window.exec()
+        window.exec()
+        window.deleteLater()
 
     def __ask_email(self):
-        """Prompt user for email if not stored
-
-        You must validate it because Paystack needs a 
-        valid email address
-        """
-        def validate_email(email):
-            return bool(re.match(
-                r"^[a-zA-Z0-9_.+-]+@[a-zA-Z0-9-]+\.[a-zA-Z0-9-.]+$",
-                email))
-
-        if not os.path.exists(EMAIL_ID_FILE):
-            while True:
-                email = QInputDialog.getText(
-                    None,
-                    "Email Required for payment",
-                    "Enter your email (required for payment).\n\n"
-                    "We'll save it on your computer\n"
-                    "so you never have to type it again:"
-                )
-
-                email = email[0]
-
-                if not email:
-                    continue  # prompt again if empty
-
-                if validate_email(email):
-                    self.user_email = email
-                    write_json_file(
-                        EMAIL_ID_FILE, {"user_email": self.user_email})
-                    break
-                else:
-                    QMessageBox.critical(None, "Invalid Email",
-                                         "Please enter a valid email address.")
-        else:
-            self.user_email = read_json_file(EMAIL_ID_FILE)["user_email"]
-            logging.error(f"Using stored email: {self.user_email}")
+        """The stored email, or ask for one. Returns "" if cancelled.
+        Paystack needs a valid address."""
+        if os.path.exists(EMAIL_ID_FILE):
+            try:
+                return read_json_file(EMAIL_ID_FILE)["user_email"]
+            except Exception:
+                logging.error("Stored email unreadable; asking again.")
+        prompt = "Email for the payment receipt. It is saved on this computer."
+        while True:
+            email, ok = QInputDialog.getText(
+                self.license_window, "Email required for payment", prompt)
+            if not ok:
+                return ""
+            email = email.strip()
+            if re.match(r"^[a-zA-Z0-9_.+-]+@[a-zA-Z0-9-]+\.[a-zA-Z0-9-.]+$", email):
+                write_json_file(EMAIL_ID_FILE, {"user_email": email})
+                return email
+            prompt = "That is not a valid email address. Try again."
 
     def server_ping_and_price_get(self):
-        """Refresh optional remote license messaging when online features run."""
+        """the way to do that is to occasionally delete the file"""
         # Wake up our server
         
 
@@ -263,92 +244,48 @@ class LicenseManager:
             self.license_message = LICENSE_MESSAGE
             pass
 
-    def __initiate_payment(self):
-        """Perform server payment initiation"""
-        def open_link(link):
-            webbrowser.open_new_tab(f"{payment_page_link}")
+    def __initiate_payment(self, email):
+        """Ask the server for a payment page and show a button that opens it."""
         try:
-            # Since our users just might not have
-            # (stable) internet,
-            # we must deal with this TODO
-            try:
-                # send the device id as well
-                # this would be saved and tied
-                # to the key that will be
-                # given to you
-                resp = requests.post(
-                    f"{TNR_BMTB_SERVER}/payment",
-                    # TODO: Here, we have to control
-                    # the price from us not from the
-                    # app
-
-                    json={
-                        "app_name": APP_NAME,
-                        "email": self.user_email,
-                        "device_id": USER_APP_ID
-                    })
-
-                reference = str(resp.json()["data"]["reference"])
-            except Exception as e:
-                logging.error(
-                    f"Server either sleeping, or internet is slow: {e}")
-
-            logging.info(f"Payment initiated, reference: {reference}")
-            payment_page_link = resp.json()['data']['authorization_url']
-            payment_page_link_btn = QPushButton(
-                f"Open Link: {payment_page_link}")
-            payment_page_link_btn.clicked.connect(
-                lambda: open_link(payment_page_link))
-            self.mainlayout.addWidget(payment_page_link_btn)
-            self._update_status(
-                "Click on the link to open your browser", "#3dff33")
-
+            # the server can take a while to wake; never wait for ever
+            resp = requests.post(
+                f"{TNR_BMTB_SERVER}/payment", timeout=60,
+                json={"app_name": APP_NAME, "email": email,
+                      "device_id": USER_APP_ID})
+            link = str(resp.json()["data"]["authorization_url"])
+            if not link.startswith("https://"):
+                raise ValueError("payment link is not https")
         except Exception as e:
-            logging.error(f"Error during payment processing: {e}")
-            QMessageBox.critical(None, "Error occured",
-                                 "Failed to initiate payment."
-                                 " Might be a connection problem."
-                                 " Please try again later.")
-            self._update_status(
-                "Payment process failed. Please try again.", col="#ff3333")
+            logging.error(f"Error during payment processing: {type(e).__name__}")
+            self._update_status("Payment could not be started. Check your "
+                                "connection and try again.")
+            self.purchase_button.setEnabled(True)
+            return
+        open_button = QPushButton("Open payment page")
+        open_button.setAutoDefault(False)
+        open_button.setToolTip(link)
+        open_button.clicked.connect(lambda: webbrowser.open_new_tab(link))
+        self.mainlayout.insertWidget(
+            self.mainlayout.indexOf(self.purchase_button) + 1, open_button)
+        self._update_status("Open the payment page to finish in your browser.")
 
-    def _update_status(self, msg, col="#ff976a"):
+    def _update_status(self, msg):
         self.status.setText(msg)
-        self.status.setStyleSheet(f"color:{col};")
 
     def initiate_payment(self):
         """Start freemium registration/payment flow"""
-        # Ask email first, and if it is cancelled or invalid,
-        # just cancel the payment process, don't
-        # run the thread
-        self.__ask_email()
-        if hasattr(self, 'user_email'):
-            self._update_status(
-                "Opening payment link. "
-                "It might take some seconds...")
-
-            self.__initiate_payment()
+        email = self.__ask_email()
+        if email:
+            self.purchase_button.setEnabled(False)
+            self._update_status("Contacting the payment server…")
+            self.status.repaint()
+            self.__initiate_payment(email)
 
     def __submit_license(self, license_key, license_data):
-        """Handle license submission"""
-        self._update_status("Verifying license, please wait...")
-
-        try:
-            license_key = str(license_key)
-            license_data = str(license_data)
-
-            if not license_data or not license_key:
-                self._update_status("Required fields missing.", col="#ff3333")
-                QMessageBox.critical(
-                    None,
-                    "Missing Data",
-                    "Both License Data and License Key are required.")
-                return
-
-            # Loudly declare if license is valid or not
-            self.activate_license(license_data, license_key)
-
-            self.license_window.destroy()
-            return
-        except Exception as e:
-            print(e)
+        """A wrong or missing value is reported in the window, which stays open."""
+        if not license_data or not license_key:
+            self._update_status("Enter both the license data and the license key.")
+        elif self.activate_license(str(license_data), str(license_key)):
+            self.license_window.accept()
+        else:
+            self._update_status("That license is not valid for this computer.")

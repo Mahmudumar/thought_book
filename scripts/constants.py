@@ -1,4 +1,4 @@
-"""Application paths, metadata, logging, and external service constants."""
+# constants.py
 from logging.handlers import RotatingFileHandler
 import os
 import json
@@ -40,7 +40,7 @@ APP_SHORT_NAME = "BMTB"
 # --- Helper Functions ---
 # Always have this in other BM apps
 def resource_path(relative_path="") -> Path:
-    """Return a resource path in either a PyInstaller build or source checkout."""
+    """Return absolute path to resource (works for dev & PyInstaller)."""
     try:
         # will run when Deployed
         base_path = Path("_internal") / "data" / relative_path
@@ -64,7 +64,15 @@ APP_PHOTO = IMGS_FOLDER / "logo.png"
 
 
 # --- Data Storage (always under %APPDATA%/BM) ---
-DATA_FOLDER = Path(os.getenv("APPDATA", "")) / "BM"
+# Point THOUGHT_BOOK_DATA at a folder to try a build on a copy of your data.
+TEST_DATA = os.getenv("THOUGHT_BOOK_DATA", "")
+if TEST_DATA:
+    DATA_FOLDER = Path(TEST_DATA) / "BM"
+elif os.name == "nt":
+    DATA_FOLDER = Path(os.getenv("APPDATA", "")) / "BM"
+else:  # Linux and others
+    DATA_FOLDER = Path(os.getenv("XDG_DATA_HOME")
+                       or Path.home() / ".local" / "share") / "BM"
 NOTES_FOLDER = DATA_FOLDER / APP_NAME
 # Only create folders if they do not exist (avoid unnecessary disk operations)
 if not NOTES_FOLDER.exists():
@@ -87,7 +95,6 @@ LICENSE_MESSAGE_FILE = HIDDEN_FOLDER / "license_msg.json"
 DEPLOY_INFO_PATH = HIDDEN_FOLDER / "deploy.info"
 
 
-TEST_NOTES_DB = "BMTbnotes_test.db"
 NOTES_DB = NOTES_FOLDER / "BMTbnotes.db"
 RECOVERY_FILE = NOTES_FOLDER / "recovery.key"
 PASS_FILE = NOTES_FOLDER / "pass.pass"
@@ -107,7 +114,7 @@ logging.basicConfig(
 
 
 def write_json_file(file, contents={}):
-    """Serialize a JSON object to a local application file."""
+    """Must be in json"""
     try:
 
         with open(file, "w") as w:
@@ -117,7 +124,7 @@ def write_json_file(file, contents={}):
 
 
 def read_json_file(file):
-    """Read and return a JSON object from a local application file."""
+    """Must be in json"""
     try:
 
         with open(file, "r") as r:
@@ -130,21 +137,21 @@ def read_json_file(file):
 
 
 def read_txt_file(file):
-    """Read and return the complete text contents of a file."""
+    """Must be string"""
     with open(file, "r") as r:
         contents = r.read()
     return contents
 
 
 def write_txt_file(file, contents=""):
-    """Attempt to write text contents to an application file."""
+    """Must be string"""
     with open(file, "r") as w:
         w.write(contents)
     return
 
 
 def get_device_id(config_file):
-    """Return or create the persistent ID associated with this installation."""
+    """Returns a persistent unique ID for this device/app install."""
     if os.path.exists(config_file):
         try:
             data = read_json_file(config_file)

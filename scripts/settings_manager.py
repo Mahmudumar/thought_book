@@ -1,48 +1,122 @@
 
 
-from PyQt5.QtWidgets import (QMainWindow, QCheckBox,
-                             QPushButton,
-                             QVBoxLayout,
-                             QMessageBox,
-                             QInputDialog,
-                             QDialog)
-from PyQt5.QtGui import QIcon
+import glob
+import os
 
-from scripts.constants import APP_NAME, APP_PHOTO
+from PySide6.QtWidgets import (QListWidget, QMainWindow, QCheckBox, QPushButton, QVBoxLayout, QMessageBox, QInputDialog, QDialog, QLineEdit, QTabWidget, QWidget, QLabel, QComboBox, QTabBar, QStylePainter, QStyleOptionTab, QStyle, QHBoxLayout)
+from PySide6.QtCore import Qt, QSize, QRect
+from PySide6.QtGui import QAction, QColor, QIcon
+
+from scripts import access, backup, extras, icons, themes, vault
+from scripts.constants import APP_NAME, APP_PHOTO, APP_VERSION
 
 from . import Settings
 
 
+TAB_ICONS = {
+    "Security": "shield", "Backup": "cloud", "Appearance": "palette",
+    "Data": "database", "General": "settings", "Editor": "editor",
+    "Privacy": "eye-off", "Storage": "drive", "Search": "search",
+    "Shortcuts": "keyboard", "Updates": "refresh", "Licensing": "card",
+    "About": "info",
+}
+
+# matched against the start of the wording; the first match wins
+TEXT_ICONS = (
+    ("Request Password", "lock"), ("Warn me", "alert"),
+    ("Automatically lock", "lock"), ("Change password", "key"),
+    ("Create recovery", "shield"), ("No automatic", "info"),
+    ("Back up now", "upload"), ("Restore", "restore"),
+    ("Choose second", "folder"), ("Stop second", "stop"),
+    ("Theme", "palette"), ("System", "settings"), ("Premium Dark", "palette"),
+    ("Premium Light", "palette"), ("Moves every", "info"),
+    ("Clear all", "delete"), ("Note list", "list"), ("Compact", "list"),
+    ("Serif", "editor"), ("Preview", "columns"), ("Clear Copied", "lock"),
+    ("Exported notes", "alert"), ("Database size", "database"),
+    ("Export", "upload"), ("Import", "download"), ("Trash", "delete"),
+    ("Search History", "restore"), ("Saved Filters", "bookmark"),
+    ("Installed version", "info"), ("Open download", "download"),
+    ("Premium is", "card"), ("You are on", "info"), ("Buy", "card"),
+    ("Thought Book", "info"),
+)
+
+
+def icon_for(text, fallback="list"):
+    return next((name for start, name in TEXT_ICONS
+                 if text.startswith(start)), fallback)
+
+
+class SideTabBar(QTabBar):
+    """Tabs stacked in a column: icon, then horizontal text."""
+
+    colors = themes.DARK
+
+    def tabSizeHint(self, index):
+        metrics = self.fontMetrics()
+        widest = max(metrics.horizontalAdvance(self.tabText(i))
+                     for i in range(self.count()))
+        return QSize(widest + 64, max(metrics.height(), 18) + 16)
+
+    def paintEvent(self, event):
+        painter = QStylePainter(self)
+        option = QStyleOptionTab()
+        for i in range(self.count()):
+            self.initStyleOption(option, i)
+            painter.drawControl(QStyle.CE_TabBarTabShape, option)
+            rect = self.tabRect(i)
+            self.tabIcon(i).paint(painter, QRect(
+                rect.left() + 14, rect.center().y() - 8, 18, 18))
+            key = "text" if i == self.currentIndex() else "muted"
+            painter.setPen(QColor(self.colors[key]))
+            painter.drawText(rect.adjusted(42, 0, -8, 0),
+                             Qt.AlignVCenter | Qt.AlignLeft, self.tabText(i))
+
+
 class SettingsDialog(QDialog):
-    """Qt settings window for security, autolock, and local API access."""
-
-    def __init__(self, db_manager, pman_uninit_class, parent: QMainWindow,
-                 api_server=None, is_dev=False):
-        """Create the dialog with a fresh, uninitialized password-manager class.
+    def __init__(self, db_manager, pman_uninit_class, parent: QMainWindow):
+        """`password_manager_class` must be a fresh uninitialized class. i.e.
 
         ```
-        SettingsDialog(..., pman_uninit_class=PasswordManager, ...)
+        SettingsDialog(...,password_manager_class = PasswordManager,...)
         ```
+        NOT
+
+        ```
+        SettingsDialog(..., password_manger_class = PasswordManager(), ...)
+        ```
+
         """
         super().__init__(parent)
         self.setWindowIcon(QIcon(str(APP_PHOTO)))
 
         self.db = db_manager
-        self.settings_manager = Settings(self.db, is_dev=is_dev)
+        self.settings_manager = Settings(self.db)
 
         self.password_manager = pman_uninit_class
-        # Keep the class so each password dialog can be a fresh instance.
+        # initialize the class
 
         self.parent_app = parent
-        self.api_server = api_server
 
         self.init_ui()
 
     def init_ui(self):
         self.setWindowTitle("Settings")
-        self.setFixedSize(420, 320)
+        self.setMinimumSize(720, 520)
 
-        main_layout = QVBoxLayout()
+        tabs = QTabWidget()
+        tabs.setTabBar(SideTabBar())
+        tabs.setTabPosition(QTabWidget.West)
+        outer = QVBoxLayout(self)
+        outer.addWidget(tabs)
+
+        def page(title):
+            widget = QWidget()
+            layout = QVBoxLayout(widget)
+            layout.setAlignment(Qt.AlignTop)
+            tabs.addTab(widget, title)
+            return layout
+
+        main_layout = page("Security")
         # form_layout = QFormLayout()
 
         # -----------------------------
@@ -106,52 +180,213 @@ class SettingsDialog(QDialog):
         main_layout.addWidget(self.warn_unprotected)
         main_layout.addWidget(self.autolock_app)
 
-        # -----------------------------
-        # Local API access
-        # -----------------------------
-        if self.api_server is not None:
-            self.api_access_button = QPushButton("Manage Local API Access")
-            self.api_access_button.clicked.connect(self.manage_api_access)
-            main_layout.addWidget(self.api_access_button)
-
-        # -----------------------------
-        # Danger Zone
-        # -----------------------------
-        self.change_pass_button = QPushButton("Change Password")
+        self.change_pass_button = QPushButton("Change password")
         self.change_pass_button.clicked.connect(self.change_pass)
         main_layout.addWidget(self.change_pass_button)
 
-        self.clear_notes_button = QPushButton("⚠ Clear All Notes")
+        # buttons that run the same actions as the menus
+        actions = {a.text(): a for a in self.parent_app.findChildren(QAction)}
 
-        self.clear_notes_button.setStyleSheet("""
-            QPushButton{
-                background:#ffdddd;
-                color:#990000;
-                font-weight:bold;
-                padding:10px;
-            }
+        def run(layout, label, name, close=False):
+            if name not in actions:
+                return
+            button = QPushButton(label)
 
-            QPushButton:hover{
-                background:#ffbcbc;
-            }
-        """)
+            def clicked():
+                if close:
+                    self.accept()
+                actions[name].trigger()
+                if not close:
+                    status.setText(backup_status())
+            button.clicked.connect(clicked)
+            layout.addWidget(button)
 
+        def backup_status():
+            names = sorted(glob.glob(os.path.join(extras.BACKUPS, "auto-*.tbbackup")))
+            if not names:
+                return "No automatic backup yet."
+            day = os.path.basename(names[-1])[5:-9]
+            return f"{len(names)} automatic backups kept. Latest: {day}."
+
+        run(main_layout, "Create recovery key", "Create Recovery Key…")
+
+        backups = page("Backup")
+        status = QLabel(backup_status())
+        backups.addWidget(status)
+        run(backups, "Back up now", "Back Up Notes…")
+        run(backups, "Restore a backup", "Restore Backup…", close=True)
+        run(backups, "Choose second folder", "Second Backup Folder…")
+        run(backups, "Stop second backup", "Stop Second Backup")
+
+        look = page("Appearance")
+        look.addWidget(QLabel("Theme"))
+        theme = QComboBox()
+        labels = [label for _, label in themes.MODES if label in actions]
+        theme.addItems(labels)
+        theme.setCurrentText(next(
+            (label for label in labels if actions[label].isChecked()), ""))
+
+        def change_theme(label):
+            actions[label].trigger()
+            self.paint_icons()
+        theme.textActivated.connect(change_theme)
+        look.addWidget(theme)
+
+        data = page("Data")
+        self.clear_notes_button = QPushButton("Clear all notes")
+        self.clear_notes_button.setObjectName("danger")
         self.clear_notes_button.clicked.connect(self.clear_all_notes)
+        data.addWidget(QLabel("Moves every note to the Trash."))
+        data.addWidget(self.clear_notes_button)
 
-        main_layout.addWidget(self.clear_notes_button)
+        def toggle(layout, name):
+            """A checkbox that follows a checkable menu action."""
+            action = actions.get(name)
+            if action is None:
+                return
+            box = QCheckBox(name)
+            box.setChecked(action.isChecked())
+            box.toggled.connect(action.setChecked)
+            layout.addWidget(box)
 
-        self.setLayout(main_layout)
+        def note(layout, text):
+            label = QLabel(text)
+            label.setWordWrap(True)
+            layout.addWidget(label)
+
+        general = page("General")
+        note(general, "Note list")
+        toggle(general, "Compact Note List")
+        sorting = QComboBox()
+        from scripts import organize
+        sorts = [label for _, label in organize.SORTS if label in actions]
+        sorting.addItems(sorts)
+        sorting.setCurrentText(next(
+            (x for x in sorts if actions[x].isChecked()), ""))
+        sorting.textActivated.connect(lambda x: actions[x].trigger())
+        general.addWidget(sorting)
+
+        editing = page("Editor")
+        toggle(editing, "Serif Editor Font")
+        toggle(editing, "Preview Side by Side")
+
+        privacy = page("Privacy")
+        toggle(privacy, "Clear Copied Text on Lock")
+        note(privacy, "Exported notes and saved copies of attachments "
+                      "are not encrypted.")
+
+        storage = page("Storage")
+        row = self.db.conn.execute(
+            "SELECT page_count * page_size FROM pragma_page_count, "
+            "pragma_page_size").fetchone()
+        note(storage, f"Database size: {row[0] / 1048576:.1f} MB")
+        for name in ("Export All Notes…", "Import Notes…", "Trash…"):
+            run(storage, name, name, close=True)
+
+        searching = page("Search")
+        for name in ("Search History…", "Saved Filters…"):
+            run(searching, name, name, close=True)
+
+        keys = page("Shortcuts")
+        listing = QListWidget()
+        for name, action in sorted(actions.items()):
+            if not action.shortcut().isEmpty():
+                listing.addItem(f"{name}: {action.shortcut().toString()}")
+        keys.addWidget(listing)
+
+        updates = page("Updates")
+        note(updates, f"Installed version: {APP_VERSION}. Updates are "
+                      "downloaded and installed by you.")
+        download = QPushButton("Open download page")
+        download.clicked.connect(
+            lambda *_: self.parent_app.autoupdate_checker.open_download_page())
+        updates.addWidget(download)
+
+        licensing = page("Licensing")
+        if self.parent_app.is_premium_user():
+            note(licensing, "Premium is active.")
+        else:
+            note(licensing, "You are on the free plan.")
+            buy = QPushButton("Buy a license")
+
+            def open_buy():
+                self.accept()
+                self.parent_app.open_license_buy()
+            buy.clicked.connect(lambda *_: open_buy())
+            licensing.addWidget(buy)
+
+        about = page("About")
+        about.addWidget(QLabel(f"{APP_NAME} {APP_VERSION}"))
+
+        self.tabs = tabs
+        for label in self.tabs.findChildren(QLabel):
+            self.add_label_icon(label)
+        self.paint_icons()
+
+    def add_label_icon(self, label):
+        """A QLabel cannot show text and an icon, so put the icon beside it."""
+        page_layout = label.parentWidget().layout()
+        if page_layout is None or page_layout.indexOf(label) < 0:
+            return
+        index = page_layout.indexOf(label)
+        page_layout.removeWidget(label)
+        row = QWidget()
+        line = QHBoxLayout(row)
+        line.setContentsMargins(0, 2, 0, 2)
+        picture = QLabel()
+        picture.setFixedSize(18, 18)
+        picture.setProperty("icon_name", icon_for(label.text(), "info"))
+        line.addWidget(picture, 0, Qt.AlignTop)
+        line.addWidget(label, 1)
+        page_layout.insertWidget(index, row)
+
+    def paint_icons(self):
+        """Draw every icon in the colours of the theme in use."""
+        colors = themes.LIGHT if getattr(self.parent_app, "light", False) else themes.DARK
+        bar = self.tabs.tabBar()
+        bar.colors = colors
+        for i in range(self.tabs.count()):
+            name = TAB_ICONS.get(self.tabs.tabText(i), "info")
+            self.tabs.setTabIcon(i, icons.icon(name, colors["text"]))
+
+        for widget in self.tabs.findChildren(QPushButton) + \
+                self.tabs.findChildren(QCheckBox):
+            color = colors["text"]
+            if isinstance(widget, QPushButton):
+                # no teal "default" button, so its icon always stays readable
+                widget.setAutoDefault(False)
+                if widget.objectName() == "danger":
+                    color = colors["danger"]
+            widget.setIcon(icons.icon(icon_for(widget.text()), color))
+            widget.setIconSize(QSize(18, 18))
+
+        for label in self.tabs.findChildren(QLabel):
+            name = label.property("icon_name")
+            if name:
+                label.setPixmap(
+                    icons.icon(name, colors["muted"]).pixmap(18, 18))
+
+        for box in self.tabs.findChildren(QComboBox):
+            for i in range(box.count()):
+                box.setItemIcon(i, icons.icon(
+                    icon_for(box.itemText(i)), colors["text"]))
+        for listing in self.tabs.findChildren(QListWidget):
+            for i in range(listing.count()):
+                listing.item(i).setIcon(
+                    icons.icon("keyboard", colors["muted"]))
 
     # =====================================================
     # Password
     # =====================================================
     def change_pass(self):
+        if vault.mode(self.db) != vault.PASSWORD:
+            self.manage_pass_request_at_startup()  # no password to change yet
+            return
         lock = self.password_manager(
             self.db, self.settings_manager, change=True)
         lock.exec()
 
     def manage_autolock_setup(self):
-        """Choose and persist the user's autolock interval."""
         self.autolock_mins = QInputDialog.getItem(
             self, "Autolock After", "Autolock After __ Minutes", ["3", "5", "10", "30", "50"], 1, False)
 
@@ -167,40 +402,32 @@ class SettingsDialog(QDialog):
         self.settings_manager.autolock_enabled = True
 
     def manage_pass_request_at_startup(self):
-        """Set up or remove the password prompt while preserving the vault DEK."""
-        self.lock = self.password_manager(self.db, self.settings_manager)
-        self.stored_pass_hash = self.lock.get_hashed()
-        self.def_pass_hash = self.lock.pass_hash(self.lock.def_password)
-        self.cannot_create_new_pass = (
-            self.stored_pass_hash != self.def_pass_hash)
-
-        if self.cannot_create_new_pass:
-            self.lock = self.password_manager(
-                self.db, self.settings_manager)
-            self.lock.exec()
-            if not self.lock.correct:
-                self.require_password.setChecked(True)
-                self.settings_manager.require_password = True
-                return
-            try:
-                user_old_password = self.lock.password
-                new_generated_password = self.lock.def_password  # very dangerous
-                self.lock.save_changed(user_old_password,
-                                       new_generated_password)
-                del user_old_password
-            except Exception as e:
-                print(e)
+        """Switch protection on or off. Cancelling changes nothing."""
+        if vault.mode(self.db) == vault.PASSWORD:
+            lock = self.password_manager(self.db, self.settings_manager)
+            lock.exec()
+            if lock.correct:
+                try:
+                    vault.set_device(self.db, lock.crypto.dek)
+                except Exception as e:
+                    QMessageBox.critical(
+                        self, "Protection unchanged",
+                        f"Could not turn off the password: {e}")
         else:
             lock = self.password_manager(
                 self.db, self.settings_manager, new=True, new_change=True)
             lock.exec()
-            if not lock.correct:
-                # user probably cancelled or some error
-                self.settings_manager.require_password = False
-            return
+
+        # show and remember what the vault actually is now
+        protected = vault.mode(self.db) == vault.PASSWORD
+        self.require_password.setChecked(protected)
+        self.settings_manager.require_password = protected
+        if not protected:
+            self.settings_manager.autolock_enabled = False
+        self.autolock_app.setVisible(protected)
 
     def set_setting(self, widget: QPushButton | QCheckBox):
-        """Persist the setting represented by the widget's object name."""
+        """The objectName of the `widget` must match the setting key. e.g., require_pass_at_startup"""
         obj_name = widget.objectName()
 
         if self.require_password.isChecked():
@@ -210,13 +437,7 @@ class SettingsDialog(QDialog):
 
         if isinstance(widget, QCheckBox):
             if "require_pass" in obj_name:
-                if self.require_password.isChecked():
-                    self.manage_pass_request_at_startup()
-                    self.settings_manager.require_password = True
-                else:
-                    self.manage_pass_request_at_startup()
-                    self.settings_manager.require_password = False
-                    self.settings_manager.autolock_enabled = False
+                self.manage_pass_request_at_startup()
 
             elif "autolock" in obj_name:
                 if self.autolock_app.isChecked():
@@ -248,154 +469,48 @@ class SettingsDialog(QDialog):
     def refresh_ui(self):
         self.init_ui()
 
-    def manage_api_access(self):
-        """Issue or revoke scoped credentials for another local app."""
-        clients = self.api_server.list_clients()
-        actions = ["Issue new client token"]
-        if clients:
-            actions.append("Revoke client access")
-
-        action, accepted = QInputDialog.getItem(
-            self,
-            "Local API Access",
-            "Choose an action:",
-            actions,
-            0,
-            False,
-        )
-        if not accepted:
-            return
-
-        if action == "Issue new client token":
-            client_id, accepted = QInputDialog.getText(
-                self,
-                "New Local API Client",
-                "Client name:",
-            )
-            if not accepted or not client_id.strip():
-                return
-
-            scope_options = [
-                "Titles only (notes.titles)",
-                "Titles and content (notes.titles, notes.read)",
-                "AI search and read (notes.search, notes.read, vault.request_unlock)",
-                "AI create and edit (notes.create, notes.update, notes.append)",
-                "AI full access",
-            ]
-            scope_choice, accepted = QInputDialog.getItem(
-                self,
-                "Client Permissions",
-                "Choose the minimum permission this app needs:",
-                scope_options,
-                0,
-                False,
-            )
-            if not accepted:
-                return
-
-            scopes = ["notes.titles"]
-            if scope_choice.startswith("Titles and content"):
-                scopes.append("notes.read")
-            elif scope_choice.startswith("AI search and read"):
-                scopes = ["notes.search", "notes.read", "vault.request_unlock"]
-            elif scope_choice.startswith("AI create and edit"):
-                scopes = ["notes.create", "notes.update", "notes.append"]
-            elif scope_choice == "AI full access":
-                scopes = [
-                    "notes.titles",
-                    "notes.read",
-                    "notes.search",
-                    "notes.create",
-                    "notes.update",
-                    "notes.append",
-                    "vault.request_unlock",
-                ]
-
-            try:
-                token = self.api_server.issue_client_token(
-                    client_id.strip(), scopes)
-            except ValueError as error:
-                QMessageBox.warning(self, "Cannot create client", str(error))
-                return
-
-            QMessageBox.information(
-                self,
-                "Client Token — Copy Now",
-                "This token is shown once. Give it only to the approved local "
-                "app; it cannot be recovered later.\n\n"
-                f"Client: {client_id.strip()}\n"
-                f"Token:\n{token}",
-            )
-            return
-
-        labels = [
-            f"{client['client_id']} ({', '.join(client['scopes'])})"
-            for client in clients
-        ]
-        selected, accepted = QInputDialog.getItem(
-            self,
-            "Revoke Local API Client",
-            "Choose a client:",
-            labels,
-            0,
-            False,
-        )
-        if accepted:
-            selected_index = labels.index(selected)
-            client_id = clients[selected_index]["client_id"]
-            self.api_server.revoke_client(client_id)
-            QMessageBox.information(
-                self,
-                "Access Revoked",
-                f"Access for {client_id} has been revoked.",
-            )
-
     # =====================================================
     # Clear Notes
     # =====================================================
 
     def clear_all_notes(self):
-
-        reply = QMessageBox.question(
-            self,
-            "Delete Everything?",
-            (
-                "This will permanently delete ALL notes.\n\n"
-                "This action cannot be undone.\n\n"
-                "Continue?"
-            ),
-            QMessageBox.Yes | QMessageBox.No
-        )
-
-        if reply != QMessageBox.Yes:
+        """Everything goes to the Trash, after a password check and a snapshot."""
+        app = self.parent_app
+        if app is not None:
+            app.flush_autosave()
+        if QMessageBox.question(
+                self, "Clear all notes?",
+                f"Every note in your {APP_NAME} will be moved to the Trash.\n\n"
+                "Continue?",
+                QMessageBox.Yes | QMessageBox.No) != QMessageBox.Yes:
             return
-
-        reply = QMessageBox.question(
-            self,
-            "Final Confirmation",
-            (
-                "Are you absolutely sure?\n\n"
-                f"Every note in your {APP_NAME} "
-                "will be permanently erased."
-            ),
-            QMessageBox.Yes | QMessageBox.No
-        )
-
-        if reply != QMessageBox.Yes:
+        if vault.mode(self.db) == vault.PASSWORD:
+            typed, ok = QInputDialog.getText(
+                self, "Confirm it is you", "App password:", QLineEdit.Password)
+            if not ok:
+                return
+            if access.match(self.db, typed) is None:
+                QMessageBox.warning(self, "Clear all notes",
+                                    "Incorrect password. Nothing was changed.")
+                return
+        try:
+            backup.snapshot(self.db.conn, extras.BACKUPS,
+                            app.lock.crypto.dek if app is not None else None)
+        except Exception as e:
+            print(type(e).__name__)
+            QMessageBox.critical(self, "Clear all notes",
+                                 "A backup could not be made. Nothing was changed.")
             return
-
-        self.db.clear_database_notes()
-
-        if self.parent_app is not None:
-
-            self.parent_app.current_note_id = None
-            # self.parent_app.viewer.clear()
-            self.parent_app.refresh_notes_list()
-
+        self.db.trash_all_notes()
+        if app is not None:
+            app.current_note_id = None
+            for box in (app.editor, app.title_entry):
+                box.blockSignals(True)
+                box.clear()
+                box.blockSignals(False)
+            app.refresh_notes_list()
         QMessageBox.information(
-            self,
-            "Completed",
-            "All notes have been deleted."
-        )
+            self, "Completed",
+            "All notes are in the Trash (Tools > Trash to restore).")
 
         # self.accept()
