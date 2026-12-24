@@ -1,12 +1,10 @@
 PyQt5
 pywin32
-pyinstaller
+pyinstaller>=6.1,<7
 requests
 packaging
 cryptography
 pycryptodome
 Pillow
-PyQt5
-cryptography
-pycryptodome
-requests
+Flask
+python-dotenv

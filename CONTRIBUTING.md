@@ -31,11 +31,12 @@ cd thought_book
 py -3.12 -m venv .venv
 .venv\Scripts\activate
 python -m pip install --upgrade pip
-pip install -r requirements.txt
+python -m pip install -r requirements-dev.txt
 python main.py
 ```
 
 See [docs/development.md](docs/development.md) for the folder guide and additional notes.
+Building the Windows installer is optional and requires NSIS; see the development guide before running `deploy.py`.
 
 ## Branch and commit workflow
 

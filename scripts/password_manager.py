@@ -25,15 +25,19 @@ from cryptography.hazmat.primitives.kdf.pbkdf2 import PBKDF2HMAC
 
 
 class Cryptography:
+    """Key derivation, DEK wrapping, and Fernet note encryption primitives."""
+
     def __init__(self) -> None:
         self.dek = None
         self.kek = None
 
     def lock(self):
+        """Forget the in-memory DEK and KEK references."""
         self.dek = None
         self.kek = None
 
     def unlock(self, password, salt, encrypted_dek):
+        """Derive the KEK and unwrap the vault DEK for an authenticated user."""
         self.kek = self.derive_KEK(password, salt)
         self.dek = self.decrypt_DEK(
             self.kek,
@@ -50,6 +54,8 @@ class Cryptography:
 
         Returns:
             A 32-byte Base64-encoded key suitable for Fernet.
+
+        The returned KEK wraps the DEK; it is not used as the note-content key.
         """
 
         kdf = PBKDF2HMAC(
@@ -64,37 +70,52 @@ class Cryptography:
         return base64.urlsafe_b64encode(derived_key)
 
     def generate_new_DEK(self):
-        """Only when creating a fresh new DB alone should this """
+        """Generate the random Fernet key for a new vault."""
         return Fernet.generate_key()
 
     def generate_salt(self):
+        """Generate the random salt stored with the wrapped DEK."""
         return os.urandom(16)
 
     def encrypt_DEK(self, key, dek):
+        """Wrap the DEK with a Fernet-compatible KEK."""
         return Fernet(key).encrypt(dek)
 
     def decrypt_DEK(self, key, dek):
+        """Unwrap the stored DEK with a Fernet-compatible KEK."""
         return Fernet(key).decrypt(dek)
 
     def encrypt_note(self, key, text: str):
-        return Fernet(key).encrypt(text.encode())
+        """Encrypt plaintext note content and return its Fernet token bytes."""
+        if not isinstance(text, str):
+            raise TypeError("Note content must be text")
+        return Fernet(key).encrypt(text.encode("utf-8"))
 
-    def decrypt_note(self, key, text: bytes):
-        return Fernet(key).decrypt(text).decode()
+    def decrypt_note(self, key, text: bytes | str):
+        """Decrypt Fernet tokens stored by SQLite as TEXT or BLOB."""
+        if isinstance(text, str):
+            token = text.encode("ascii")
+        elif isinstance(text, (bytes, bytearray, memoryview)):
+            token = bytes(text)
+        else:
+            raise TypeError("Encrypted note content must be text or bytes")
+        return Fernet(key).decrypt(token).decode("utf-8")
 
     def pass_hash(self, text: str) -> str:
         """
-        Generate a secure SHA-256 hash of the password.
-        Returns the hex digest string (64 characters).
+        Return the legacy SHA-256 comparison hash used in the config table.
+
+        This is not the password-derived encryption key. DEK protection uses
+        PBKDF2 in ``derive_KEK``; this value is retained for quick comparison.
         """
         return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
 class SimpleCipher:
     """
-    TODO: find a way to encrypt even the key itself
-    so that a person cannot use a program to hack and decode
-    the notes
+    Legacy Caesar-style transformation retained for old experiments only.
+
+    It is not cryptographic protection and is not used by the current vault.
     """
 
     def __init__(self, key=3) -> None:
@@ -117,13 +138,14 @@ class SimpleCipher:
 
     def pass_hash(self, text: str) -> str:
         """
-        Generate a secure SHA-256 hash of the password.
-        Returns the hex digest string (64 characters).
+        Return the legacy SHA-256 comparison hash for compatibility callers.
         """
         return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
 class SimpleSubstitution:
+    """Legacy printable-character substitution; not used for vault encryption."""
+
     def __init__(self):
         # Only a–i mapped
         self.encode_map = {
@@ -142,7 +164,7 @@ class SimpleSubstitution:
         self.decode_map = {v: k for k, v in self.encode_map.items()}
 
     def encrypt(self, text: str) -> str:
-        """Replace a–i with digits 1–9."""
+        """Apply the legacy printable-character substitution mapping."""
         encoded = ""
         for char in text:
             encoded += self.encode_map.get(char, char)
@@ -163,13 +185,14 @@ class SimpleSubstitution:
 
     def pass_hash(self, text: str) -> str:
         """
-        Generate a secure SHA-256 hash of the password.
-        Returns the hex digest string (64 characters).
+        Return the legacy SHA-256 comparison hash for compatibility callers.
         """
         return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
 class PasswordManager(QDialog):
+    """Qt dialog that validates the password and controls vault key access."""
+
     def __init__(self, db: DatabaseManager, settings_manager, new=False, change=False, parent=None, new_change=False) -> None:
 
         super().__init__(parent)
@@ -212,11 +235,11 @@ class PasswordManager(QDialog):
         return bool(len(self.db.get_all_notes()))
 
     def encrypt_note(self, key, note_content: str):
-        # TODO
+        """Delegate note encryption to the vault cryptography primitive."""
         return self.crypto.encrypt_note(key, note_content)
 
     def decrypt_note(self, key, encrypted_content):
-        # TODO
+        """Delegate note decryption to the vault cryptography primitive."""
         return self.crypto.decrypt_note(key, encrypted_content)
 
     def set_message(self, msg, color="#b50000"):
@@ -326,7 +349,7 @@ class PasswordManager(QDialog):
         )
 
     def get_hashed(self):
-        """Get the stored password hash from the db"""
+        """Read the stored password hash used for password verification."""
         def search_db():
             # Attempt 3: get it from the db itself.
             db_stored_hash = str(self.db.get_config("password_hash"))
@@ -341,7 +364,9 @@ class PasswordManager(QDialog):
 
     def save_changed(self, old: str, new: str):
         """This function was created because of the case of when a user disables require password, we need a password to decrypt their notes at all times (because the .db itself must be always encrypted), so as soon as they turn off that 'require pass' setting, we will use that confirmation to generate a new password, then just automatically log in when user enters the app the next time."""
-        # NOTE: unlock DEK first
+        """Rewrap the existing DEK under a password-derived key."""
+        # The old password must unwrap the existing DEK before it can be
+        # protected with the new password-derived key.
         try:
             stored_DEK = self.db.get_config("encDEK").encode()
             stored_salt = base64.urlsafe_b64decode(
@@ -365,9 +390,11 @@ class PasswordManager(QDialog):
             hashed_pass = self.crypto.pass_hash(new)
             new_salt_stored = base64.urlsafe_b64encode(new_salt)
 
-            self.db.set_config("encDEK", new_enc_DEK.decode())
-            self.db.set_config("password_hash", hashed_pass)
-            self.db.set_config("salt", new_salt_stored.decode())
+            self.db.set_configs({
+                "encDEK": new_enc_DEK.decode("ascii"),
+                "password_hash": hashed_pass,
+                "salt": new_salt_stored.decode("ascii"),
+            })
 
             self.crypto.unlock(new, new_salt, new_enc_DEK)
         except Exception as e:
@@ -401,9 +428,11 @@ class PasswordManager(QDialog):
             hashed_pass = self.crypto.pass_hash(new)
             new_salt_stored = base64.urlsafe_b64encode(new_salt)
 
-            self.db.set_config("encDEK", new_enc_DEK.decode())
-            self.db.set_config("password_hash", hashed_pass)
-            self.db.set_config("salt", new_salt_stored.decode())
+            self.db.set_configs({
+                "encDEK": new_enc_DEK.decode("ascii"),
+                "password_hash": hashed_pass,
+                "salt": new_salt_stored.decode("ascii"),
+            })
 
             self.crypto.unlock(new, new_salt, new_enc_DEK)
 
@@ -446,7 +475,7 @@ class PasswordManager(QDialog):
             )
 
     def okay_new(self):
-        """This is only called on the first install. Or on a new .db file"""
+        """Create the initial DEK, wrap it, and persist the password settings."""
         def save_new(password):
             DEK = self.crypto.generate_new_DEK()
             salt = self.crypto.generate_salt()
@@ -454,10 +483,12 @@ class PasswordManager(QDialog):
             encDEK = self.crypto.encrypt_DEK(KEK, DEK)
             hashed_pass = self.crypto.pass_hash(password)
 
-            self.db.set_config("encDEK", encDEK.decode())
-            self.db.set_config("password_hash", hashed_pass)
-            salt_stored = base64.urlsafe_b64encode(salt)
-            self.db.set_config("salt", salt_stored.decode())
+            salt_stored = base64.urlsafe_b64encode(salt).decode("ascii")
+            self.db.set_configs({
+                "encDEK": encDEK.decode("ascii"),
+                "password_hash": hashed_pass,
+                "salt": salt_stored,
+            })
             self.crypto.unlock(password, salt, encDEK)
 
         password = self.new_password_input.text()
@@ -521,16 +552,20 @@ class PasswordManager(QDialog):
 
 
     def unlock_DEK(self, password):
+        """Load salt/configuration and unwrap the vault DEK for this session."""
         encDEK = self.db.get_config("encDEK").encode()
         salt = base64.urlsafe_b64decode(self.db.get_config("salt").encode())
         self.crypto.unlock(password, salt, encDEK)
         # return self.crypto.dek
 
     def lock_DEK(self):
+        """Clear the cryptographic key material held by this dialog instance."""
         self.crypto.lock()
 
     def okay(self):
-        password = self.password_input.text().strip()
+        """Validate the entered password and unlock the vault on success."""
+        # Passwords are exact input; whitespace may be part of the password.
+        password = self.password_input.text()
         # developed for when user wants to turn off require pass.
         self.password = password
         # How can we know if the DEK is valid
@@ -554,7 +589,7 @@ class PasswordManager(QDialog):
                 self, "Tampered Database", "Your Notes database might have been tampered with.")
 
     def validate_silent_password(self, password):
-        """`password=""` is used for silent logins."""
+        """Validate a non-interactive login and unwrap the DEK when correct."""
         if self.db.get_config("password_hash") == self.crypto.pass_hash(password):
             self.correct = True
             self.unlock_DEK(password)

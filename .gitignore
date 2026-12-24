@@ -1,45 +1,37 @@
-# Python
-__pycache__/
-*.py[cod]
-*.pyd
-.Python
-.pytest_cache/
-.mypy_cache/
-.ruff_cache/
-
-# Virtual environments
-.venv/
-venv/
-env/
-
-# Build and packaging output
-build/
-dist/
-*.spec
-*.exe
-*.nsi
-
-# Local application data and secrets
-.env
-.env.*
 *.pass
+notes.json
 *.key
+*.db
+__pycache__/
+env/
+venv/
+dist/
+build/
+*.spec
+test.py
+*.txt
+autocompleteAI/*
+autocompleteAI/
+*.log
+ac.py
+*.nsi
+*.exe
+*.info
 *.pem
+*.key
+.vscode
+*.md
+!docs/**
+!README.md
 *.db
 *.bmtb
-notes.json
+.env
+*.key
 logs/
-*.log
-
-# Local tools and editor settings
-.vscode/
-.idea/
-
-# Local or generated helper files
-ac.py
-test.py
-autocompleteAI/
-
-# Keep project documentation and dependency files trackable.
-.pytest*/
-*pytest*/
+__pycache__/
+venv/
+.venv/
+*_cache/
+.pytest*
+!?*_logic.md
+*_demo.py

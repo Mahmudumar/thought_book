@@ -1,8 +1,10 @@
-"""Don't know why packages are just annoying."""
+"""Persistent Qt settings used by the Thought Book desktop application."""
 from PyQt5.QtCore import QSettings
 
 
 class Settings(QSettings):
+    """Typed accessors for Thought Book's per-user QSettings values."""
+
     REQUIRE_PASSWORD = "security/require_password"
     AUTOLOCK_ENABLED = "security/autolock_enabled"
     AUTOLOCK_MINUTES = "security/autolock_minutes"
@@ -21,8 +23,13 @@ class Settings(QSettings):
     ONBOARDING_STEPS = "system/onboarding_steps_completed"
     NUMBER_OF_OPENS = "system/number_of_app_opens"
 
-    def __init__(self, db=None, parent=None):
-        super().__init__("BM", "BMTB", parent=None)
+    def __init__(self, db=None, parent=None, is_dev=True):
+        """Open the ``BM/BMTB`` settings namespace."""
+        if is_dev: 
+            super().__init__("BM", "BMTB_test", parent=None)
+        else:
+            super().__init__("BM", "BMTB", parent=None)
+
         self.db = db
         self.master = parent
         # print(self.settings_intact())
